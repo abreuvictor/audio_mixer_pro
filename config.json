@@ -1,0 +1,41 @@
+{
+  "volume_step": 10,
+  "poll_interval_seconds": 3,
+  "categories": {
+    "game": {"icon": "🎮", "color": "#e74c3c"},
+    "media": {"icon": "🎵", "color": "#3498db"},
+    "communication": {"icon": "🎙️", "color": "#2ecc71"},
+    "browser": {"icon": "🌐", "color": "#f39c12"},
+    "system": {"icon": "⚙️", "color": "#95a5a6"},
+    "other": {"icon": "📦", "color": "#9b59b6"}
+  },
+  "hotkeys": {
+    "game_vol_up": "ctrl+shift+alt+1",
+    "game_vol_down": "ctrl+shift+alt+2",
+    "game_mute": "ctrl+shift+alt+3",
+    "media_vol_up": "ctrl+shift+alt+4",
+    "media_vol_down": "ctrl+shift+alt+5",
+    "media_mute": "ctrl+shift+alt+6",
+    "comm_vol_up": "ctrl+shift+alt+7",
+    "comm_vol_down": "ctrl+shift+alt+8",
+    "comm_mute": "ctrl+shift+alt+9",
+    "browser_vol_up": "ctrl+shift+alt+0",
+    "browser_vol_down": "ctrl+shift+alt+-",
+    "browser_mute": "ctrl+shift+alt+=",
+    "master_vol_up": "ctrl+shift+alt+page up",
+    "master_vol_down": "ctrl+shift+alt+page down",
+    "master_mute": "ctrl+shift+alt+end"
+  },
+  "custom_processes": {
+    "moonlight.exe": "media"
+  },
+  "extra_game_dirs": [],
+  "default_volumes": {
+    "game": 80,
+    "media": 50,
+    "communication": 70,
+    "browser": 60,
+    "system": 40,
+    "other": 50
+  }
+}
