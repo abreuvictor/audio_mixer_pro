@@ -7,6 +7,8 @@ individual e por grupo via hotkeys globais — ideal para a Rise Mode Vision 01.
 
 Detecção automática de jogos via Steam (libraryfolders.vdf).
 
+v1.1: Single-instance lock + auto-rebind ao trocar dispositivo de áudio
+
 Autor: Victor (gerado com assistência de Claude)
 Requisitos: pip install pycaw psutil pystray Pillow keyboard comtypes
 """
@@ -33,23 +35,79 @@ try:
     import pystray
     from PIL import Image, ImageDraw
     import winreg
+    import ctypes
+    from ctypes import wintypes
 except ImportError as e:
     msg = f"[ERRO] Dependencia faltando: {e}\nInstale com: pip install pycaw psutil pystray Pillow keyboard comtypes"
     if sys.stdout is not None:
         print(msg)
-    # Tenta exibir um messagebox se for via pythonw
     try:
-        import ctypes
         ctypes.windll.user32.MessageBoxW(0, msg, "AudioMixer Pro", 0x10)
     except Exception:
         pass
     sys.exit(1)
 
+
+# =====================================================================
+# SINGLE INSTANCE LOCK (Windows Mutex)
+# =====================================================================
+
+# Usa CreateMutexW para garantir que apenas uma instância rode
+MUTEX_NAME = "Global\\AudioMixerPro_SingleInstance_Mutex"
+ERROR_ALREADY_EXISTS = 183
+
+_mutex_handle = None
+
+
+def acquire_single_instance_lock() -> bool:
+    """
+    Tenta adquirir um lock global. Retorna True se for a primeira instância,
+    False se já existe outra rodando.
+    """
+    global _mutex_handle
+    kernel32 = ctypes.windll.kernel32
+    kernel32.CreateMutexW.argtypes = [wintypes.LPVOID, wintypes.BOOL, wintypes.LPCWSTR]
+    kernel32.CreateMutexW.restype = wintypes.HANDLE
+
+    _mutex_handle = kernel32.CreateMutexW(None, True, MUTEX_NAME)
+    last_error = kernel32.GetLastError()
+
+    if last_error == ERROR_ALREADY_EXISTS:
+        return False
+    return _mutex_handle != 0
+
+
+def release_single_instance_lock():
+    """Libera o mutex ao sair."""
+    global _mutex_handle
+    if _mutex_handle:
+        try:
+            ctypes.windll.kernel32.ReleaseMutex(_mutex_handle)
+            ctypes.windll.kernel32.CloseHandle(_mutex_handle)
+        except Exception:
+            pass
+        _mutex_handle = None
+
+
+def show_already_running_notification():
+    """Mostra um aviso amigável de que o programa já está rodando."""
+    msg = (
+        "O AudioMixer Pro já está rodando!\n\n"
+        "Verifique o ícone na bandeja do sistema (canto inferior direito, "
+        "pode estar nos ícones ocultos — seta para cima).\n\n"
+        "Para encerrar a instância atual, use o stop.bat ou clique em "
+        "'Sair' no menu do tray."
+    )
+    try:
+        ctypes.windll.user32.MessageBoxW(0, msg, "AudioMixer Pro", 0x40)  # MB_ICONINFORMATION
+    except Exception:
+        pass
+
+
 # --- Configuração de Logging ---
 LOG_DIR = Path(__file__).parent / "logs"
 LOG_DIR.mkdir(exist_ok=True)
 
-# Quando rodando via pythonw.exe, sys.stdout pode ser None
 _handlers: list = [logging.FileHandler(LOG_DIR / "audio_mixer.log", encoding="utf-8")]
 if sys.stdout is not None:
     try:
@@ -78,9 +136,8 @@ class Category(str, Enum):
     OTHER = "other"
 
 
-# Banco de dados de processos conhecidos por categoria
 KNOWN_PROCESSES: dict[str, Category] = {
-    # --- LAUNCHERS (não são jogos em si) ---
+    # LAUNCHERS
     "steamwebhelper.exe": Category.OTHER,
     "steam.exe": Category.OTHER,
     "epicgameslauncher.exe": Category.OTHER,
@@ -90,7 +147,7 @@ KNOWN_PROCESSES: dict[str, Category] = {
     "ubisoftconnect.exe": Category.OTHER,
     "riotclientux.exe": Category.OTHER,
     "riotclientservices.exe": Category.OTHER,
-    # --- MÍDIA ---
+    # MÍDIA
     "spotify.exe": Category.MEDIA,
     "music.ui.exe": Category.MEDIA,
     "itunes.exe": Category.MEDIA,
@@ -118,7 +175,7 @@ KNOWN_PROCESSES: dict[str, Category] = {
     "deezer.exe": Category.MEDIA,
     "youtube music.exe": Category.MEDIA,
     "moonlight.exe": Category.MEDIA,
-    # --- COMUNICAÇÃO ---
+    # COMUNICAÇÃO
     "discord.exe": Category.COMMUNICATION,
     "discordptb.exe": Category.COMMUNICATION,
     "discordcanary.exe": Category.COMMUNICATION,
@@ -136,7 +193,7 @@ KNOWN_PROCESSES: dict[str, Category] = {
     "guilded.exe": Category.COMMUNICATION,
     "viber.exe": Category.COMMUNICATION,
     "element.exe": Category.COMMUNICATION,
-    # --- NAVEGADORES ---
+    # NAVEGADORES
     "chrome.exe": Category.BROWSER,
     "msedge.exe": Category.BROWSER,
     "firefox.exe": Category.BROWSER,
@@ -147,7 +204,7 @@ KNOWN_PROCESSES: dict[str, Category] = {
     "thorium.exe": Category.BROWSER,
     "waterfox.exe": Category.BROWSER,
     "librewolf.exe": Category.BROWSER,
-    # --- SISTEMA ---
+    # SISTEMA
     "svchost.exe": Category.SYSTEM,
     "systemsounds": Category.SYSTEM,
     "explorer.exe": Category.SYSTEM,
@@ -196,18 +253,15 @@ def _find_steam_install_path() -> Optional[str]:
 
 
 def _parse_vdf_library_paths(vdf_path: Path) -> list[str]:
-    """Parseia libraryfolders.vdf e extrai todos os caminhos de biblioteca."""
     paths = []
     if not vdf_path.exists():
         return paths
     try:
         text = vdf_path.read_text(encoding="utf-8", errors="ignore")
-        # Formato novo: "path"  "D:\\Games"
         for match in re.finditer(r'"path"\s+"([^"]+)"', text):
             raw = match.group(1).replace("\\\\", "\\")
             if Path(raw).exists():
                 paths.append(raw)
-        # Formato antigo: "1"  "E:\\SteamLibrary"
         if not paths:
             for match in re.finditer(r'"\d+"\s+"([A-Za-z]:\\[^"]+)"', text):
                 raw = match.group(1).replace("\\\\", "\\")
@@ -219,7 +273,6 @@ def _parse_vdf_library_paths(vdf_path: Path) -> list[str]:
 
 
 def discover_steam_game_dirs() -> list[Path]:
-    """Descobre TODAS as pastas de jogos Steam automaticamente."""
     game_dirs: list[Path] = []
     steam_path = _find_steam_install_path()
     if not steam_path:
@@ -249,7 +302,6 @@ def discover_steam_game_dirs() -> list[Path]:
     return game_dirs
 
 
-# Caches globais
 _game_directories: list[Path] = []
 _game_dir_strings: list[str] = []
 _user_processes: dict[str, Category] = {}
@@ -257,7 +309,6 @@ _classification_cache: dict[str, Category] = {}
 
 
 def init_game_directories(config: dict):
-    """Inicializa as pastas de jogos (Steam auto + manuais)."""
     global _game_directories, _game_dir_strings
     dirs: list[Path] = []
     dirs.extend(discover_steam_game_dirs())
@@ -312,7 +363,6 @@ def _is_likely_game(proc_name: str, exe_path: Optional[str] = None) -> bool:
 
 
 def classify_process(proc_name: str) -> Category:
-    """Classifica um processo em uma categoria."""
     if not proc_name:
         return Category.SYSTEM
 
@@ -356,6 +406,7 @@ CONFIG_PATH = Path(__file__).parent / "config.json"
 DEFAULT_CONFIG = {
     "volume_step": 10,
     "poll_interval_seconds": 3,
+    "auto_rescan_on_device_change": True,
     "categories": {
         "game": {"icon": "🎮", "color": "#e74c3c"},
         "media": {"icon": "🎵", "color": "#3498db"},
@@ -395,7 +446,6 @@ DEFAULT_CONFIG = {
 
 
 def load_config() -> dict:
-    """Carrega configuração do arquivo JSON ou cria o padrão."""
     global _user_processes
     if CONFIG_PATH.exists():
         try:
@@ -432,6 +482,63 @@ def save_config(cfg: dict):
 
 
 # =====================================================================
+# AUDIO DEVICE CHANGE NOTIFIER (usando pycaw.callbacks.MMNotificationClient)
+# =====================================================================
+
+try:
+    from pycaw.callbacks import MMNotificationClient
+    _MM_NOTIFICATION_AVAILABLE = True
+except ImportError:
+    _MM_NOTIFICATION_AVAILABLE = False
+    log.warning("pycaw.callbacks.MMNotificationClient nao disponivel - atualize o pycaw")
+
+
+def register_audio_device_listener(callback) -> Optional[tuple]:
+    """
+    Registra um listener nativo do Windows para mudanças de dispositivo de áudio.
+    Quando o dispositivo padrão muda, o callback é chamado em uma thread separada
+    (para evitar bloqueio - regra do IMMNotificationClient).
+
+    Retorna (enumerator, notifier_instance) para evitar garbage collection, ou None.
+    """
+    if not _MM_NOTIFICATION_AVAILABLE:
+        return None
+
+    try:
+        class _Notifier(MMNotificationClient):
+            def __init__(self, cb):
+                super().__init__()
+                self._cb = cb
+                self._last_id = None
+
+            def on_default_device_changed(self, flow, flow_id, role, role_id, default_device_id):
+                # flow_id: 0=eRender (output), 1=eCapture (input), 2=eAll
+                # role_id: 0=eConsole, 1=eMultimedia, 2=eCommunications
+                # Reagimos só para output e roles Multimedia/Console (evita duplicar com Communications)
+                try:
+                    new_id = str(default_device_id) if default_device_id else ""
+                    if flow_id == 0 and role_id in (0, 1):
+                        if new_id != self._last_id:
+                            self._last_id = new_id
+                            log.info("Dispositivo de audio padrao mudou (flow=%s, role=%s)",
+                                     flow, role)
+                            if self._cb:
+                                # Callback em thread separada (nao bloquear COM)
+                                threading.Thread(target=self._cb, daemon=True).start()
+                except Exception as e:
+                    log.error("Erro em on_default_device_changed: %s", e)
+
+        enumerator = AudioUtilities.GetDeviceEnumerator()
+        notifier = _Notifier(callback)
+        enumerator.RegisterEndpointNotificationCallback(notifier)
+        log.info("Listener de dispositivos de audio registrado com sucesso.")
+        return (enumerator, notifier)
+    except Exception as e:
+        log.warning("Nao foi possivel registrar listener de dispositivos: %s", e)
+        return None
+
+
+# =====================================================================
 # AUDIO MANAGER
 # =====================================================================
 
@@ -451,9 +558,18 @@ class AudioManager:
         self.apps: list[AudioApp] = []
         self._lock = threading.Lock()
 
-    def refresh(self):
+    def refresh(self, full_rescan: bool = False):
+        """
+        Atualiza a lista de sessões de áudio.
+        Se full_rescan=True, força nova enumeração completa do dispositivo padrão.
+        """
         new_apps = []
         try:
+            if full_rescan:
+                # Força o pycaw a re-enumerar tudo do zero
+                log.info("Reescaneamento completo solicitado (rebind ao novo dispositivo)")
+                _classification_cache.clear()
+
             sessions = AudioUtilities.GetAllSessions()
             for session in sessions:
                 if session.Process:
@@ -476,6 +592,9 @@ class AudioManager:
                             session=session,
                         )
                         new_apps.append(app)
+
+            if full_rescan:
+                log.info("Rescan completo: %d sessoes encontradas", len(new_apps))
         except Exception as e:
             log.error("Erro ao atualizar sessoes: %s", e)
         with self._lock:
@@ -487,6 +606,9 @@ class AudioManager:
 
     def change_category_volume(self, category: Category, delta_pct: int):
         apps = self.get_by_category(category)
+        if not apps:
+            log.warning("Nenhum app na categoria %s para alterar volume", category.value)
+            return
         for app in apps:
             try:
                 ctrl = app.session.SimpleAudioVolume
@@ -496,7 +618,10 @@ class AudioManager:
                 app.volume = new_vol
                 log.info("Volume %s: %d%% [%s]", app.name, int(new_vol * 100), category.value)
             except Exception as e:
-                log.error("Erro ao alterar volume de %s: %s", app.name, e)
+                log.error("Erro ao alterar volume de %s: %s - tentando rescan", app.name, e)
+                # Sessão pode estar morta - força rescan
+                threading.Thread(target=lambda: self.refresh(full_rescan=True), daemon=True).start()
+                return
 
     def toggle_category_mute(self, category: Category):
         apps = self.get_by_category(category)
@@ -511,7 +636,9 @@ class AudioManager:
                 state = "MUTE" if any_unmuted else "UNMUTE"
                 log.info("%s %s [%s]", state, app.name, category.value)
             except Exception as e:
-                log.error("Erro ao mutar %s: %s", app.name, e)
+                log.error("Erro ao mutar %s: %s - tentando rescan", app.name, e)
+                threading.Thread(target=lambda: self.refresh(full_rescan=True), daemon=True).start()
+                return
 
     def change_master_volume(self, delta_pct: int):
         try:
@@ -619,6 +746,7 @@ class TrayApp:
         self.config = config
         self.icon: Optional[pystray.Icon] = None
         self._running = True
+        self._device_listener = None
 
     def _build_menu(self):
         items = []
@@ -650,16 +778,52 @@ class TrayApp:
         ))
 
         items.append(pystray.Menu.SEPARATOR)
-        items.append(pystray.MenuItem("🔄 Atualizar sessoes",
-            lambda icon, item: self.audio.refresh()))
-        items.append(pystray.MenuItem("📂 Abrir config.json",
-            lambda icon, item: os.startfile(str(CONFIG_PATH))))
-        items.append(pystray.MenuItem("📂 Abrir pasta de logs",
-            lambda icon, item: os.startfile(str(LOG_DIR))))
+
+        # *** NOVO: Reescaneamento completo (resolve troca de output do Windows) ***
+        items.append(pystray.MenuItem(
+            "🔁 Reescanear (rebind ao audio atual)",
+            self._full_rescan,
+        ))
+        items.append(pystray.MenuItem(
+            "🔄 Atualizar sessoes (rapido)",
+            lambda icon, item: self.audio.refresh(),
+        ))
+        items.append(pystray.MenuItem(
+            "📂 Abrir config.json",
+            lambda icon, item: os.startfile(str(CONFIG_PATH)),
+        ))
+        items.append(pystray.MenuItem(
+            "📂 Abrir pasta de logs",
+            lambda icon, item: os.startfile(str(LOG_DIR)),
+        ))
         items.append(pystray.MenuItem("🔄 Recarregar config", self._reload_config))
         items.append(pystray.Menu.SEPARATOR)
         items.append(pystray.MenuItem("❌ Sair", self._quit))
         return pystray.Menu(*items)
+
+    def _full_rescan(self, icon=None, item=None):
+        """Força rescan completo (limpa caches, re-enumera tudo)."""
+        log.info("Reescaneamento manual solicitado pelo usuario.")
+        self.audio.refresh(full_rescan=True)
+        if self.icon:
+            self.icon.menu = self._build_menu()
+            self.icon.notify("Reescaneamento concluido", "AudioMixer Pro")
+
+    def _on_device_changed(self):
+        """Callback automático quando o dispositivo de áudio padrão muda."""
+        log.info("Auto-rescan: dispositivo de audio mudou")
+        # Pequeno delay para o Windows finalizar a transição
+        time.sleep(0.5)
+        self.audio.refresh(full_rescan=True)
+        if self.icon:
+            self.icon.menu = self._build_menu()
+            try:
+                self.icon.notify(
+                    "Dispositivo de audio mudou - rebind automatico feito",
+                    "AudioMixer Pro"
+                )
+            except Exception:
+                pass
 
     def _reload_config(self, icon, item):
         self.config = load_config()
@@ -685,10 +849,14 @@ class TrayApp:
 
     def run(self):
         log.info("=" * 50)
-        log.info("AudioMixer Pro iniciando...")
+        log.info("AudioMixer Pro v1.1 iniciando...")
         log.info("=" * 50)
         self.audio.refresh()
         self.hotkeys.register_all()
+
+        # Registra listener nativo para mudanças de dispositivo de áudio
+        if self.config.get("auto_rescan_on_device_change", True):
+            self._device_listener = register_audio_device_listener(self._on_device_changed)
 
         log.info("--- Hotkeys configuradas ---")
         for action, combo in self.config.get("hotkeys", {}).items():
@@ -773,6 +941,8 @@ def generate_rise_shortcuts():
     output.append("- Apos editar, clique em 'Recarregar config' no menu do tray")
     output.append("- O passo de volume padrao e 10% (ajustavel em config.json)")
     output.append("- Processos novos sao detectados automaticamente a cada 3s")
+    output.append("- Se trocar o dispositivo de audio, o rebind e automatico")
+    output.append("- Forcar rescan manual: tray -> 'Reescanear'")
     output.append("")
 
     txt_path = Path(__file__).parent / "rise_vision_setup.txt"
@@ -788,29 +958,36 @@ def generate_rise_shortcuts():
 
 def main():
     if sys.platform != "win32":
-        msg = "AudioMixer Pro funciona apenas no Windows."
-        log.error(msg)
+        log.error("AudioMixer Pro funciona apenas no Windows.")
         sys.exit(1)
 
-    import ctypes
+    # *** SINGLE INSTANCE CHECK ***
+    if not acquire_single_instance_lock():
+        log.warning("Outra instancia ja esta rodando. Encerrando esta.")
+        show_already_running_notification()
+        sys.exit(0)
+
     if not ctypes.windll.shell32.IsUserAnAdmin():
         log.warning(
             "Rodando sem privilegios de administrador. "
             "Algumas hotkeys podem nao funcionar em apps elevados."
         )
 
-    config = load_config()
-    generate_rise_shortcuts()
-
-    audio = AudioManager(config)
-    hotkeys = HotkeyManager(audio, config)
-    tray = TrayApp(audio, hotkeys, config)
-
     try:
-        tray.run()
-    except KeyboardInterrupt:
-        log.info("Encerrado por Ctrl+C.")
-        hotkeys.unregister_all()
+        config = load_config()
+        generate_rise_shortcuts()
+
+        audio = AudioManager(config)
+        hotkeys = HotkeyManager(audio, config)
+        tray = TrayApp(audio, hotkeys, config)
+
+        try:
+            tray.run()
+        except KeyboardInterrupt:
+            log.info("Encerrado por Ctrl+C.")
+            hotkeys.unregister_all()
+    finally:
+        release_single_instance_lock()
 
 
 if __name__ == "__main__":

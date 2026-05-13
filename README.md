@@ -21,6 +21,14 @@ Zero configuração manual — o programa:
 4. Suporta também Epic Games, Riot Games, Ubisoft, GOG (via fallback)
 5. Pastas extras podem ser adicionadas em `extra_game_dirs` no config
 
+### Auto-rebind ao trocar dispositivo de áudio (v1.1)
+
+Quando você troca o dispositivo de saída padrão do Windows (ex: fone para alto-falante), o programa **detecta automaticamente** via API nativa do Windows e reconecta às novas sessões de áudio — sem precisar fechar e reabrir. Há também um botão **"Reescanear"** no menu do tray para forçar manualmente.
+
+### Single Instance (v1.1)
+
+Só permite uma instância do programa por vez. Se você abrir o `start.bat` enquanto já estiver rodando, aparece um aviso amigável apontando pro ícone na bandeja, em vez de abrir uma segunda cópia.
+
 ---
 
 ## Instalação
@@ -53,6 +61,21 @@ Zero configuração manual — o programa:
 | `Ctrl+Shift+Alt + PgUp/PgDn/End` | 🔊 Master: Vol+ / Vol- / Mute |
 
 A combinação `Ctrl+Shift+Alt` foi escolhida para evitar conflitos com atalhos comuns do Windows e dos navegadores.
+
+---
+
+## Menu do Tray
+
+Botão direito no ícone da bandeja mostra:
+
+- **Status por categoria** (apps ativos, volume atual, estado de mute)
+- **Pastas de jogos detectadas** (submenu)
+- **🔁 Reescanear (rebind ao audio atual)** — uso quando trocar dispositivo de áudio e algo não responder
+- **🔄 Atualizar sessões (rápido)** — atualização superficial
+- **📂 Abrir config.json** — edita configurações
+- **📂 Abrir pasta de logs** — vê o `audio_mixer.log`
+- **🔄 Recarregar config** — aplica mudanças do JSON sem reiniciar
+- **❌ Sair**
 
 ---
 
@@ -113,6 +136,14 @@ Categorias: `game`, `media`, `communication`, `browser`, `system`, `other`
 
 Edite a seção `hotkeys` no `config.json`. Use o menu do tray → "Recarregar config" para aplicar.
 
+### Desabilitando auto-rebind
+
+```json
+"auto_rescan_on_device_change": false
+```
+
+Se preferir só usar o botão manual de Reescanear.
+
 ### Passo de volume
 
 ```json
@@ -139,10 +170,25 @@ Edite a seção `hotkeys` no `config.json`. Use o menu do tray → "Recarregar c
 | Hotkeys não funcionam | Rode `start.bat` como Administrador |
 | Console (cmd preto) ainda aparece | Use `start.bat` (não `start_debug.bat`) |
 | Jogo não detectado | Adicione o `.exe` em `custom_processes` |
+| Volume parou de funcionar após trocar fone/alto-falante | Clique em **"Reescanear"** no menu do tray (na v1.1 isso é automático) |
 | Erro "key not mapped" | Apague o `config.json` antigo, reinicie o programa |
 | Volume não muda | O app precisa estar tocando som para aparecer nas sessões |
+| Abriu várias instâncias por engano | Use `stop.bat` para matar todas, depois `start.bat` |
 | Quero ver os logs | Abra `logs/audio_mixer.log` ou use `start_debug.bat` |
-| Atualizando de versão antiga | Apague o `config.json` antes de iniciar |
+
+---
+
+## Changelog
+
+### v1.1
+- 🆕 **Single instance lock**: impede abrir múltiplas instâncias (mutex global do Windows)
+- 🆕 **Auto-rebind ao trocar dispositivo de áudio**: detecta mudança de output padrão via `IMMNotificationClient` e reconecta sozinho
+- 🆕 **Botão "Reescanear"** no menu do tray para forçar rebind manual
+- 🆕 **Auto-recovery**: se uma sessão morrer (device removido), faz rescan automático
+- 🐛 Fix no `.gitignore` (aspas extras)
+
+### v1.0
+- Release inicial
 
 ---
 
@@ -152,4 +198,6 @@ Usa a **Windows Core Audio API** (via `pycaw`) para acessar sessões de áudio i
 
 Hotkeys globais via `keyboard` (intercepta em nível de sistema, por isso precisa de admin).
 
-Detecção de jogos parseia o `libraryfolders.vdf` da Steam (suporta formato antigo e novo), encontrado tanto em `Steam/config/` quanto em `Steam/steamapps/`.
+Detecção de jogos parseia o `libraryfolders.vdf` da Steam (suporta formato antigo e novo).
+
+A detecção de mudança de dispositivo de áudio usa `IMMNotificationClient`, uma interface COM do Windows que dispara eventos quando o usuário troca o dispositivo padrão. Single instance via `CreateMutexW` com nome global.

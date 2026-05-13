@@ -1,6 +1,7 @@
 {
-  "volume_step": 10,
+  "volume_step": 5,
   "poll_interval_seconds": 3,
+  "auto_rescan_on_device_change": true,
   "categories": {
     "game": {"icon": "🎮", "color": "#e74c3c"},
     "media": {"icon": "🎵", "color": "#3498db"},
@@ -10,32 +11,32 @@
     "other": {"icon": "📦", "color": "#9b59b6"}
   },
   "hotkeys": {
-    "game_vol_up": "ctrl+shift+alt+1",
-    "game_vol_down": "ctrl+shift+alt+2",
-    "game_mute": "ctrl+shift+alt+3",
-    "media_vol_up": "ctrl+shift+alt+4",
-    "media_vol_down": "ctrl+shift+alt+5",
-    "media_mute": "ctrl+shift+alt+6",
-    "comm_vol_up": "ctrl+shift+alt+7",
-    "comm_vol_down": "ctrl+shift+alt+8",
-    "comm_mute": "ctrl+shift+alt+9",
-    "browser_vol_up": "ctrl+shift+alt+0",
-    "browser_vol_down": "ctrl+shift+alt+-",
-    "browser_mute": "ctrl+shift+alt+=",
-    "master_vol_up": "ctrl+shift+alt+page up",
-    "master_vol_down": "ctrl+shift+alt+page down",
-    "master_mute": "ctrl+shift+alt+end"
+    "game_vol_up": "f13",
+    "game_vol_down": "f14",
+    "game_mute": "f15",
+    "media_vol_up": "f16",
+    "media_vol_down": "f17",
+    "media_mute": "f18",
+    "comm_vol_up": "f19",
+    "comm_vol_down": "f20",
+    "comm_mute": "f21",
+    "browser_vol_up": "f22",
+    "browser_vol_down": "f23",
+    "browser_mute": "f24",
+    "master_vol_up": "f25",
+    "master_vol_down": "f26",
+    "master_mute": "f27"
   },
   "custom_processes": {
     "moonlight.exe": "media"
   },
   "extra_game_dirs": [],
   "default_volumes": {
-    "game": 80,
-    "media": 50,
-    "communication": 70,
-    "browser": 60,
-    "system": 40,
-    "other": 50
+    "game": 100,
+    "media": 100,
+    "communication": 100,
+    "browser": 100,
+    "system": 100,
+    "other": 100
   }
 }

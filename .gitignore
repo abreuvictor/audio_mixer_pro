@@ -1,5 +1,30 @@
+# Python
 __pycache__/
 *.pyc
 *.pyo
+*.pyd
+.venv/
+venv/
+env/
+
+# Logs e arquivos gerados em runtime
 logs/
-rise_vision_setup.txt"
+*.log
+rise_vision_setup.txt
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# IDEs
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Build artifacts
+*.zip
+build/
+dist/
+*.egg-info/
